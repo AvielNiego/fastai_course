@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Steam Wishlist Counter</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #0a0e17;
+      --card-bg: #111827;
+      --accent: #66c0f4;        /* Steam blue */
+      --accent-glow: #66c0f488;
+      --accent-bright: #a4daff;
+      --text: #c7d5e0;
+      --text-dim: #6b7a8d;
+      --green: #4ade80;
+      --red: #f87171;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* ── Animated background particles ── */
+    .bg-particles {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .particle {
+      position: absolute;
+      border-radius: 50%;
+      background: var(--accent);
+      opacity: 0;
+      animation: float-up linear infinite;
+    }
+
+    @keyframes float-up {
+      0%   { opacity: 0; transform: translateY(0) scale(0); }
+      10%  { opacity: 0.6; }
+      90%  { opacity: 0.1; }
+      100% { opacity: 0; transform: translateY(-100vh) scale(1); }
+    }
+
+    /* ── Main card ── */
+    .container {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid #1f2937;
+      border-radius: 24px;
+      padding: 48px 64px;
+      box-shadow:
+        0 0 60px rgba(102, 192, 244, 0.05),
+        0 25px 50px rgba(0, 0, 0, 0.5);
+      position: relative;
+      overflow: hidden;
+    }
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    }
+
+    .label {
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 3px;
+      color: var(--text-dim);
+      margin-bottom: 16px;
+    }
+
+    /* ── The big number ── */
+    .counter-wrap {
+      position: relative;
+      display: inline-block;
+    }
+
+    .counter {
+      font-size: 96px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+      line-height: 1.1;
+      text-shadow: 0 0 40px var(--accent-glow), 0 0 80px rgba(102, 192, 244, 0.15);
+      transition: text-shadow 0.3s;
+      min-width: 3ch;
+      display: inline-block;
+    }
+    .counter.bumping {
+      text-shadow: 0 0 60px var(--accent), 0 0 120px var(--accent-glow);
+    }
+
+    /* ── Delta badge ── */
+    .delta {
+      display: inline-block;
+      font-size: 22px;
+      font-weight: 700;
+      padding: 4px 14px;
+      border-radius: 999px;
+      margin-top: 12px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .delta.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .delta.up {
+      background: rgba(74, 222, 128, 0.12);
+      color: var(--green);
+    }
+    .delta.down {
+      background: rgba(248, 113, 113, 0.12);
+      color: var(--red);
+    }
+    .delta.same {
+      background: rgba(107, 122, 141, 0.12);
+      color: var(--text-dim);
+    }
+
+    /* ── Meta info ── */
+    .meta {
+      margin-top: 24px;
+      font-size: 13px;
+      color: var(--text-dim);
+      display: flex;
+      gap: 24px;
+      justify-content: center;
+    }
+    .meta span { display: flex; align-items: center; gap: 6px; }
+
+    .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* ── Sparkline chart ── */
+    .chart-section {
+      margin-top: 40px;
+    }
+    .chart-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      margin-bottom: 12px;
+    }
+    .sparkline-wrap {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 16px;
+      height: 100px;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ── Burst particles on count change ── */
+    .burst {
+      position: absolute;
+      pointer-events: none;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      animation: burst-fly 0.8s ease-out forwards;
+    }
+    @keyframes burst-fly {
+      0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--bx), var(--by)) scale(0); }
+    }
+
+    /* ── Refresh button ── */
+    .refresh-btn {
+      margin-top: 24px;
+      padding: 10px 24px;
+      background: transparent;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      color: var(--text-dim);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 1px;
+    }
+    .refresh-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      box-shadow: 0 0 20px rgba(102, 192, 244, 0.1);
+    }
+    .refresh-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 600px) {
+      .card { padding: 32px 28px; }
+      .counter { font-size: 56px; }
+      .delta { font-size: 18px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Background floating particles -->
+  <div class="bg-particles" id="bgParticles"></div>
+
+  <div class="container">
+    <div class="card" id="card">
+      <div class="label">Steam Wishlists</div>
+
+      <div class="counter-wrap" id="counterWrap">
+        <div class="counter" id="counter">---</div>
+      </div>
+
+      <div>
+        <div class="delta" id="delta"></div>
+      </div>
+
+      <div class="meta">
+        <span><span class="dot"></span> Live</span>
+        <span id="lastUpdated">--</span>
+        <span id="source"></span>
+      </div>
+
+      <div class="chart-section" id="chartSection" style="display:none">
+        <div class="chart-label">History</div>
+        <div class="sparkline-wrap">
+          <canvas id="sparkline"></canvas>
+        </div>
+      </div>
+
+      <button class="refresh-btn" id="refreshBtn" title="Force refresh now">
+        REFRESH NOW
+      </button>
+    </div>
+  </div>
+
+<script>
+// ─── Config ──────────────────────────────────────────────────────────────────
+const POLL_INTERVAL = 60_000;  // check API every 60s (data only changes hourly)
+
+let currentDisplayed = null;
+let animFrame = null;
+
+// ─── Background particles ────────────────────────────────────────────────────
+function initParticles() {
+  const container = document.getElementById('bgParticles');
+  for (let i = 0; i < 30; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    const size = Math.random() * 3 + 1;
+    p.style.width = size + 'px';
+    p.style.height = size + 'px';
+    p.style.left = Math.random() * 100 + '%';
+    p.style.bottom = '-10px';
+    p.style.animationDuration = (Math.random() * 8 + 6) + 's';
+    p.style.animationDelay = (Math.random() * 10) + 's';
+    container.appendChild(p);
+  }
+}
+
+// ─── Number animation (eased count-up) ──────────────────────────────────────
+function animateNumber(from, to, duration = 2000) {
+  if (animFrame) cancelAnimationFrame(animFrame);
+  const start = performance.now();
+  const counterEl = document.getElementById('counter');
+  counterEl.classList.add('bumping');
+
+  function step(now) {
+    const elapsed = now - start;
+    const progress = Math.min(elapsed / duration, 1);
+    // Ease out cubic
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = Math.round(from + (to - from) * eased);
+    counterEl.textContent = current.toLocaleString();
+    if (progress < 1) {
+      animFrame = requestAnimationFrame(step);
+    } else {
+      counterEl.classList.remove('bumping');
+      currentDisplayed = to;
+    }
+  }
+  animFrame = requestAnimationFrame(step);
+}
+
+// ─── Burst particles on change ───────────────────────────────────────────────
+function emitBurst(color) {
+  const wrap = document.getElementById('counterWrap');
+  const rect = wrap.getBoundingClientRect();
+  for (let i = 0; i < 18; i++) {
+    const el = document.createElement('div');
+    el.className = 'burst';
+    el.style.background = color;
+    el.style.left = (rect.width / 2) + 'px';
+    el.style.top = (rect.height / 2) + 'px';
+    const angle = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.5;
+    const dist = 40 + Math.random() * 80;
+    el.style.setProperty('--bx', Math.cos(angle) * dist + 'px');
+    el.style.setProperty('--by', Math.sin(angle) * dist + 'px');
+    wrap.appendChild(el);
+    el.addEventListener('animationend', () => el.remove());
+  }
+}
+
+// ─── Delta badge ─────────────────────────────────────────────────────────────
+function showDelta(prev, curr) {
+  const el = document.getElementById('delta');
+  const diff = curr - prev;
+  el.classList.remove('visible', 'up', 'down', 'same');
+
+  if (diff > 0) {
+    el.textContent = `+${diff.toLocaleString()}`;
+    el.classList.add('up');
+    emitBurst('var(--green)');
+  } else if (diff < 0) {
+    el.textContent = diff.toLocaleString();
+    el.classList.add('down');
+    emitBurst('var(--red)');
+  } else {
+    el.textContent = '±0';
+    el.classList.add('same');
+  }
+
+  // Small delay then show
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => el.classList.add('visible'));
+  });
+}
+
+// ─── Sparkline chart ─────────────────────────────────────────────────────────
+function drawSparkline(history) {
+  if (!history || history.length < 2) {
+    document.getElementById('chartSection').style.display = 'none';
+    return;
+  }
+  document.getElementById('chartSection').style.display = 'block';
+  const canvas = document.getElementById('sparkline');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const w = rect.width;
+  const h = rect.height;
+
+  const counts = history.map(h => h.count);
+  const min = Math.min(...counts);
+  const max = Math.max(...counts);
+  const range = max - min || 1;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Gradient fill
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(102, 192, 244, 0.15)');
+  grad.addColorStop(1, 'rgba(102, 192, 244, 0)');
+
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  for (let i = 0; i < counts.length; i++) {
+    const x = (i / (counts.length - 1)) * w;
+    const y = h - ((counts[i] - min) / range) * (h - 8) - 4;
+    if (i === 0) ctx.lineTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  for (let i = 0; i < counts.length; i++) {
+    const x = (i / (counts.length - 1)) * w;
+    const y = h - ((counts[i] - min) / range) * (h - 8) - 4;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#66c0f4';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // End dot
+  const lastX = w;
+  const lastY = h - ((counts[counts.length - 1] - min) / range) * (h - 8) - 4;
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#66c0f4';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(102, 192, 244, 0.2)';
+  ctx.fill();
+}
+
+// ─── Time formatting ─────────────────────────────────────────────────────────
+function timeAgo(isoStr) {
+  if (!isoStr) return '--';
+  const diff = Date.now() - new Date(isoStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+// ─── Main fetch & update ─────────────────────────────────────────────────────
+let lastData = null;
+
+async function fetchAndUpdate() {
+  try {
+    const resp = await fetch('/api/count');
+    const data = await resp.json();
+
+    // First load: show previous, then animate to current
+    if (currentDisplayed === null && data.current > 0) {
+      const startFrom = data.previous > 0 ? data.previous : data.current;
+      document.getElementById('counter').textContent = startFrom.toLocaleString();
+      currentDisplayed = startFrom;
+
+      if (data.previous > 0 && data.previous !== data.current) {
+        // Dramatic pause, then animate
+        setTimeout(() => {
+          animateNumber(data.previous, data.current, 2500);
+          showDelta(data.previous, data.current);
+        }, 800);
+      } else {
+        currentDisplayed = data.current;
+      }
+    }
+    // Subsequent updates: animate if changed
+    else if (currentDisplayed !== null && data.current !== currentDisplayed) {
+      const prev = currentDisplayed;
+      animateNumber(prev, data.current, 2000);
+      showDelta(prev, data.current);
+    }
+
+    // Update meta
+    document.getElementById('lastUpdated').textContent = 'Updated ' + timeAgo(data.last_updated);
+    const srcEl = document.getElementById('source');
+    if (data.source && data.source !== 'none') {
+      srcEl.textContent = '· ' + data.source;
+    }
+
+    // Sparkline
+    drawSparkline(data.history);
+
+    lastData = data;
+  } catch (err) {
+    console.error('Fetch error:', err);
+  }
+}
+
+// ─── Refresh button ──────────────────────────────────────────────────────────
+document.getElementById('refreshBtn').addEventListener('click', async function() {
+  const btn = this;
+  btn.disabled = true;
+  btn.textContent = 'FETCHING...';
+  try {
+    await fetch('/api/refresh', { method: 'POST' });
+    await fetchAndUpdate();
+  } catch (err) {
+    console.error('Refresh error:', err);
+  }
+  btn.textContent = 'REFRESH NOW';
+  btn.disabled = false;
+});
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+initParticles();
+fetchAndUpdate();
+setInterval(fetchAndUpdate, POLL_INTERVAL);
+
+// Redraw sparkline on resize
+window.addEventListener('resize', () => {
+  if (lastData) drawSparkline(lastData.history);
+});
+</script>
+
+</body>
+</html>
